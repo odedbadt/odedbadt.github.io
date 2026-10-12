@@ -1,0 +1,1335 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>חיות הבית בכביש</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0; height: 100%;
+    background: #10131a;
+    color: #f2f4f8;
+    font-family: "Heebo", "Arial Hebrew", Arial, sans-serif;
+    overflow: hidden;
+    touch-action: none;
+  }
+  #wrap {
+    position: fixed; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+  }
+  canvas#c {
+    display: block;
+    background: #2b7a3d;
+    box-shadow: 0 0 60px rgba(0,0,0,.6);
+    border-radius: 10px;
+    max-width: 100%; max-height: 100%;
+  }
+  #hud {
+    position: fixed; top: 12px; right: 16px; left: 16px;
+    display: flex; justify-content: space-between; align-items: flex-start;
+    pointer-events: none; font-size: 18px; font-weight: 700;
+    text-shadow: 0 2px 6px rgba(0,0,0,.85);
+  }
+  #hud.hidden { display: none; }
+  #timer.urgent { color: #ffd866; }
+
+  .screen {
+    position: fixed; inset: 0;
+    display: flex; flex-direction: column; align-items: center; justify-content: flex-start;
+    gap: 16px; background: rgba(8,10,16,.88); text-align: center; padding: 22px;
+    overflow-y: auto; touch-action: pan-y;
+  }
+  /* מרכוז אנכי שלא בולע את ראש התוכן: שולי auto מתמלאים כשיש מקום פנוי
+     ומתאפסים כשאין — ואז כל התוכן נגיש בגלילה. עם justify-content:center
+     התוכן נחתך גם מלמעלה, והלשוניות הפכו לבלתי נגישות בלשונית יוקרה. */
+  .screen > :first-child { margin-top: auto; }
+  .screen > :last-child  { margin-bottom: auto; }
+  .screen.hidden { display: none; }
+  h1 { font-size: 36px; margin: 0; line-height: 1.25; }
+  h2 { font-size: 27px; margin: 0; }
+  p { margin: 0; font-size: 17px; opacity: .92; line-height: 1.7; }
+
+  .wallet { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+  .chip {
+    font-size: 20px; font-weight: 800;
+    background: rgba(255,255,255,.08); padding: 7px 18px; border-radius: 999px;
+  }
+  .chip.fish { color: #ffd866; }
+  .chip.gem  { color: #8fe3ff; }
+  .chip.bone { color: #e8c9a0; }
+
+  button {
+    font-family: inherit; font-size: 20px; font-weight: 700;
+    padding: 11px 30px; border: 0; border-radius: 999px;
+    background: #ffcc33; color: #18120a; cursor: pointer;
+  }
+  button:active { transform: scale(.96); }
+  button.ghost { background: rgba(255,255,255,.14); color: #f2f4f8; }
+  button.small { font-size: 15px; padding: 7px 14px; }
+  button:disabled { opacity: .45; cursor: default; }
+
+  .tabs { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+  .tabs button { font-size: 16px; padding: 8px 16px; }
+  .tabs button.off { background: rgba(255,255,255,.14); color: #f2f4f8; }
+  /* הלשוניות וכפתור החזרה נדבקים לקצוות — תמיד אפשר להחליף לשונית ולצאת */
+  #screenShop .tabs {
+    position: sticky; top: 0; z-index: 5;
+    padding: 9px 11px; border-radius: 999px; background: rgba(13,16,23,.97);
+  }
+  #screenShop #btnBackHome {
+    position: sticky; bottom: 0; z-index: 5;
+    background: rgba(255,255,255,.16);
+    box-shadow: 0 0 0 9px rgba(13,16,23,.97);
+  }
+
+  #shopGrid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+    gap: 12px; width: 100%; max-width: 580px;
+  }
+  .card {
+    background: rgba(255,255,255,.07); border: 2px solid transparent;
+    border-radius: 16px; padding: 10px 8px 12px;
+    display: flex; flex-direction: column; align-items: center; gap: 7px;
+  }
+  .card.equipped { border-color: #ffcc33; background: rgba(255,204,51,.14); }
+  .card.gemskin  { background: rgba(120,200,255,.10); }
+  .card.boneskin { background: rgba(232,201,160,.10); }
+  .card.boneskin.equipped { border-color: #e8c9a0; background: rgba(232,201,160,.18); }
+  .card.gemskin.equipped { border-color: #8fe3ff; background: rgba(140,220,255,.18); }
+  .card.locked { opacity: .74; }
+  .card canvas { width: 76px; height: 108px; }
+  .card .name { font-size: 15px; font-weight: 700; }
+  .card .price { font-size: 14px; font-weight: 700; color: #ffd866; }
+  .card .price.gem { color: #8fe3ff; }
+  .card .price.bone { color: #e8c9a0; }
+  .card .tag { font-size: 13px; opacity: .85; }
+
+  #btnMute {
+    position: fixed; bottom: 14px; left: 16px; z-index: 20;
+    font-size: 20px; padding: 8px 14px;
+    background: rgba(255,255,255,.14); color: #f2f4f8;
+  }
+  #btnNitro {
+    position: fixed; bottom: 14px; right: 16px; z-index: 20;
+    font-size: 24px; padding: 12px 26px;
+    background: #2ec5ff; color: #04202c;
+    box-shadow: 0 0 18px rgba(46,197,255,.5);
+  }
+  #btnNitro.empty { background: rgba(255,255,255,.12); color: #8b949e; box-shadow: none; }
+  #btnNitro.active { background: #fff0a8; color: #4a2a00; box-shadow: 0 0 28px rgba(255,210,60,.9); }
+  #btnNitro.hidden { display: none; }
+</style>
+</head>
+<body>
+<div id="wrap"><canvas id="c"></canvas></div>
+<button id="btnMute" title="מוזיקה">🔊</button>
+<button id="btnNitro" class="empty hidden" title="ניטרו">⚡ 0</button>
+
+<div id="hud" class="hidden">
+  <div>שלב <span id="level">1</span> · <span id="score">0</span></div>
+  <div id="timer">⏱ 30</div>
+  <div><span id="pickIcon">🐟</span> <span id="runFish">0</span></div>
+</div>
+
+<!-- ======== דף הבית ======== -->
+<div id="screenHome" class="screen">
+  <h1>🐱🐶 חיות הבית בכביש 🚗</h1>
+  <div class="wallet">
+    <div class="chip fish">🐟 <span id="homeFish">0</span></div>
+    <div class="chip bone">🦴 <span id="homeBones">0</span></div>
+    <div class="chip gem">💎 <span id="homeGems">0</span></div>
+  </div>
+  <p>
+    עזרו לחיית המחמד לנסוע ולהתחמק מהמכשולים!<br>
+    חיצים ← → או A/D, או גרירה במסך המגע.<br>
+    אספו 🐟 דגים (או 🦴 עצמות עם כלב) — ושרדו דקה שלמה עד 🏁 קו הסיום כדי לזכות ב-💎 יהלום.
+  </p>
+  <p>השיא שלך: <b id="homeBest">0</b> · שלב הכי רחוק: <b id="homeLevel">1</b></p>
+  <button id="btnPlay">התחל משחק</button>
+  <button id="btnShop" class="ghost">🛒 חנות סקינים</button>
+</div>
+
+<!-- ======== חנות ======== -->
+<div id="screenShop" class="screen hidden">
+  <h2>🛒 חנות סקינים</h2>
+  <div class="wallet">
+    <div class="chip fish">🐟 <span id="shopFish">0</span></div>
+    <div class="chip bone">🦴 <span id="shopBones">0</span></div>
+    <div class="chip gem">💎 <span id="shopGems">0</span></div>
+  </div>
+  <div class="tabs">
+    <button id="tabFish">🐱 חתולים</button>
+    <button id="tabBone" class="off">🐶 כלבים</button>
+    <button id="tabGem" class="off">💎 יוקרה</button>
+    <button id="tabSpecial" class="off">✨ מיוחדים</button>
+  </div>
+  <div id="shopGrid"></div>
+  <button id="btnBackHome" class="ghost">חזרה לדף הבית</button>
+</div>
+
+<!-- ======== סיום שלב ======== -->
+<div id="screenWin" class="screen hidden">
+  <h1>🏁 עברת את השלב!</h1>
+  <p id="winMsg"></p>
+  <button id="btnNext">שלב הבא ←</button>
+  <button id="btnWinHome" class="ghost">דף הבית</button>
+</div>
+
+<!-- ======== סיום משחק ======== -->
+<div id="screenOver" class="screen hidden">
+  <h1>בום! 💥</h1>
+  <p id="overMsg"></p>
+  <button id="btnRetry">לנסות שוב</button>
+  <button id="btnHome" class="ghost">דף הבית</button>
+</div>
+
+<script>
+(() => {
+  const STAGE_TIME = 60;            // שניות עד קו הסיום
+  const JITTER = 22;                // פיזור אופקי של מכשולים בתוך הנתיב
+
+  // ================= סקינים =================
+  // cur: 'fish' (חתולים) | 'bone' (כלבים) | 'gem' (יוקרה)
+  // species: 'cat' | 'dog' — קובע את צורת הראש ואת מה שנאסף בכביש
+  const SKINS = [
+    { id:'classic', species:'cat', name:'קלאסי',  cur:'fish', price:0,   fur:'#f6a93b', stripe:'#d4842a', car:['#e0453c','#ff6b5e','#c1322c'], glass:'#9fe2ff' },
+    { id:'shadow', species:'cat',  name:'צללית',  cur:'fish', price:10,  fur:'#4a4f5c', stripe:'#2c303a', car:['#2b2f3a','#454b5c','#1d2029'], glass:'#7fa8c9' },
+    { id:'snow', species:'cat',    name:'שלג',    cur:'fish', price:25,  fur:'#f3f1ec', stripe:'#cfd4da', car:['#3aa7d6','#7fd4f5','#2a86ad'], glass:'#eaf8ff' },
+    { id:'bubble', species:'cat',  name:'בועה',   cur:'fish', price:45,  fur:'#f7b8cf', stripe:'#e0809f', car:['#e056a0','#ff8ac4','#bb3a7f'], glass:'#ffe0f0' },
+    { id:'mint', species:'cat',    name:'מנטה',   cur:'fish', price:70,  fur:'#9fd6c0', stripe:'#6fae97', car:['#1f9e7a','#44cfa4','#157a5d'], glass:'#d9fff2' },
+    { id:'ninja', species:'cat',   name:'נינג׳ה', cur:'fish', price:100, fur:'#2f3442', stripe:'#171a22', car:['#15171d','#2c313c','#0c0e12'], glass:'#4d5f7a' },
+    { id:'lava', species:'cat',    name:'לבה',    cur:'fish', price:140, fur:'#ff8c42', stripe:'#c1440e', car:['#7a1f0a','#ff5e1a','#4a1105'], glass:'#ffd1a1' },
+    { id:'gold', species:'cat',    name:'זהב',    cur:'fish', price:200, fur:'#ffd86b', stripe:'#c79a21', car:['#b8860b','#ffdf6e','#8a6508'], glass:'#fff6cf' },
+
+    // ✨ מיוחדים — חתולים. לשונית נפרדת בחנות (tab:'special'), משלמים בדגים.
+    { id:'bloomcat', species:'cat', name:'פרחים',   cur:'fish', tab:'special', price:30,  fur:'#ffd9e8', stripe:'#e58fb5', car:['#2f8f5b','#6fd49a','#1f6b43'], glass:'#eaffef', deco:'flower',  decoCol:['#ff8fc0','#ffe36b'] },
+    { id:'heartcat', species:'cat', name:'לב',      cur:'fish', tab:'special', price:40,  fur:'#ffd9e2', stripe:'#e0718f', car:['#c9153f','#ff4d79','#8e0a2b'], glass:'#ffe0ea', deco:'heart',   decoCol:['#ffe3ec','#ff7aa2'] },
+    { id:'meloncat', species:'cat', name:'אבטיח',   cur:'fish', tab:'special', price:55,  fur:'#ff8f9b', stripe:'#2fa84f', car:['#1f7a3a','#3fbf63','#135128'], glass:'#dfffe6', deco:'melon',   decoCol:['#ff5c6e','#2fa84f'] },
+    { id:'candycat', species:'cat', name:'סוכריות', cur:'fish', tab:'special', price:80,  fur:'#fff0f6', stripe:'#ff6fae', car:['#ff4fa3','#ffd1e8','#c92a7a'], glass:'#fff6fb', deco:'candy',   decoCol:['#ff4f6d','#ffffff'] },
+    { id:'starcat',  species:'cat', name:'כוכבים',  cur:'fish', tab:'special', price:95,  fur:'#cfe9f0', stripe:'#2f7f99', car:['#0d3b4a','#1f8fae','#07232c'], glass:'#d9f4ff', deco:'star',    decoCol:['#ffe36b','#fff6c9'], sparkle:true },
+    { id:'suncat',   species:'cat', name:'שמש',     cur:'fish', tab:'special', price:120, fur:'#ffe08a', stripe:'#e0a020', car:['#e07a00','#ffa826','#a85000'], glass:'#fff6d9', deco:'sun',     decoCol:['#fff8d0','#fff2a0'], sparkle:true },
+    { id:'mooncat',  species:'cat', name:'ירח',     cur:'fish', tab:'special', price:170, fur:'#dcd6ff', stripe:'#6b5fb0', car:['#1b1f4a','#3d4a93','#0d1029'], glass:'#cfd9ff', deco:'moon',    decoCol:['#fff3b8','#dbe6ff'], sparkle:true },
+    { id:'glittercat', species:'cat', name:'מנצנץ', cur:'fish', tab:'special', price:220, fur:'#fff4ff', stripe:'#b07cff', car:['#8f6bff','#ffd4ff','#5a2fc4'], glass:'#f0e0ff', deco:'glitter', decoCol:['#ffffff','#ffe36b'], sparkle:true },
+
+
+    // ✨ חתולים נדירים — יעד ארוך טווח
+    { id:'tiger',   species:'cat', name:'נמר',      cur:'fish', price:350,  fur:'#ffb03a', stripe:'#1c1208', car:['#c86a00','#ffa638','#8a4600'], glass:'#ffe3b0', sparkle:true },
+    { id:'phantom', species:'cat', name:'פנטום',    cur:'fish', price:600,  fur:'#8fa0b8', stripe:'#39445a', car:['#1a2030','#5a6b8c','#0d1119'], glass:'#9fd0ff', sparkle:true },
+    { id:'king',    species:'cat', name:'מלך החתולים', cur:'fish', price:1000, fur:'#ffe9a8', stripe:'#b08020', car:['#7a0b2e','#d4204f','#4a0519'], glass:'#ffd9e6', crown:true, sparkle:true },
+
+    { id:'rainbow', species:'cat', name:'קשת',     cur:'gem', price:1,  fur:'#ffb3c9', stripe:'#9b7bd6', car:['#ff4d6d','#ffd166','#4cc9f0'], glass:'#e9ffd9', sparkle:true },
+    { id:'galaxy', species:'cat',  name:'גלקסיה',  cur:'gem', price:2,  fur:'#b7a7ff', stripe:'#6b53c4', car:['#1b1046','#4a2fa8','#0d0726'], glass:'#c3b6ff', sparkle:true },
+    { id:'dragon', species:'cat',  name:'דרקון',   cur:'gem', price:4,  fur:'#58d68d', stripe:'#1e7a4a', car:['#0f5132','#2fbf71','#07341f'], glass:'#b9ffdc', sparkle:true },
+    { id:'royal', species:'cat',   name:'מלכותי',  cur:'gem', price:7,  fur:'#f2e6c9', stripe:'#b9985a', car:['#4a148c','#9c4dcc','#2e0a57'], glass:'#ffe9a8', crown:true, sparkle:true },
+    { id:'diamond', species:'cat', name:'יהלום',   cur:'gem', price:12, fur:'#d9f6ff', stripe:'#8fc9e0', car:['#5fd0ea','#bdf2ff','#2f9cc4'], glass:'#ffffff', crown:true, sparkle:true },
+
+    // ✨ אגדי — הכי יקרים במשחק
+    { id:'cosmic', species:'cat', name:'קוסמי',  cur:'gem', price:20, fur:'#c9b3ff', stripe:'#4a2f8a', car:['#120a2e','#6a3fd4','#070418'], glass:'#d9c9ff', sparkle:true },
+    { id:'mythic', species:'dog', name:'מיתי',   cur:'gem', price:35, fur:'#9ff5e0', stripe:'#1a6b5a', snout:'#e0fff8', car:['#06443a','#1fc9a8','#02241e'], glass:'#c9fff2', crown:true, sparkle:true },
+    { id:'legend', species:'cat', name:'אגדה',   cur:'gem', price:60, fur:'#fff3c9', stripe:'#d4951a', car:['#4a1f00','#ff9d2e','#2a1000'], glass:'#fff0d0', crown:true, sparkle:true },
+
+    // 🐶 כלבי יוקרה — נקנים ביהלומים, ואיתם אוספים עצמות
+    { id:'shiba',  species:'dog', name:'שיבה',   cur:'gem', price:3,  fur:'#f0a855', stripe:'#b06a1e', snout:'#fff2dc', car:['#c2521a','#ff9245','#8a3208'], glass:'#ffe4c4', sparkle:true },
+    { id:'arctic', species:'dog', name:'ארקטי',  cur:'gem', price:9,  fur:'#eaf4fb', stripe:'#7aa8c4', snout:'#ffffff', car:['#2a6f99','#7fd4f5','#17455e'], glass:'#eaf9ff', sparkle:true },
+    { id:'cyber',  species:'dog', name:'סייבר',  cur:'gem', price:16, fur:'#2b3550', stripe:'#00e5ff', snout:'#46577a', car:['#0b0f1c','#1f3a6e','#05070e'], glass:'#5ffbf1', sparkle:true },
+    { id:'titan',  species:'dog', name:'טיטאן',  cur:'gem', price:28, fur:'#9aa5b1', stripe:'#c9a227', snout:'#cfd8e3', car:['#2e3540','#8794a4','#1a1f27'], glass:'#ffe9a8', crown:true, sparkle:true },
+    { id:'nova',   species:'dog', name:'נובה',   cur:'gem', price:50, fur:'#ffd9f0', stripe:'#8a3fb0', snout:'#fff4fb', car:['#3a0a52','#c850e0','#1d0329'], glass:'#ffd0f5', crown:true, sparkle:true },
+
+    // 🐶 כלבים — נקנים בעצמות. הראשון חינם, וכשמשחקים איתו אוספים עצמות במקום דגים.
+    { id:'dog',       species:'dog', name:'כלב',    cur:'bone', price:0,   fur:'#c98f52', stripe:'#8a5a2b', snout:'#f0d9bd', car:['#b06c2c','#e0974a','#8a5120'], glass:'#ffe6c2' },
+    { id:'beagle',    species:'dog', name:'ביגל',   cur:'bone', price:15,  fur:'#e8d5b5', stripe:'#8a5a2b', snout:'#fdf3e4', car:['#8a5a2b','#c98f52','#5e3a17'], glass:'#fff1dc' },
+    { id:'husky',     species:'dog', name:'האסקי',  cur:'bone', price:35,  fur:'#b9c6d1', stripe:'#5a6b7a', snout:'#f4f8fb', car:['#3d5a73','#7fa3c0','#28394a'], glass:'#dff0ff' },
+    { id:'dalmatian', species:'dog', name:'דלמטי',  cur:'bone', price:60,  fur:'#f4f4f2', stripe:'#2b2b2b', snout:'#ffffff', car:['#2b2b2b','#6e6e6e','#141414'], glass:'#eef2f5', spots:true },
+    { id:'doberman',  species:'dog', name:'דוברמן', cur:'bone', price:90,  fur:'#3a2a22', stripe:'#8a4a1e', snout:'#5a3a2a', car:['#241812','#4a3226','#140d09'], glass:'#c9a888' },
+    { id:'goldy',     species:'dog', name:'גולדן',  cur:'bone', price:130, fur:'#f0c070', stripe:'#c99338', snout:'#fde8c0', car:['#d89a3c','#ffd98a','#a86f1e'], glass:'#fff3d6' },
+
+    // ✨ מיוחדים — כלבים. אותם מוטיבים בצבעים משלהם, משלמים בעצמות.
+    { id:'bloomdog', species:'dog', name:'פרחים',   cur:'bone', tab:'special', price:25,  fur:'#f3e2c8', stripe:'#c99a6a', snout:'#fff7ea', car:['#c94f86','#ff8fc0','#9c2f61'], glass:'#ffe6f3', deco:'flower',  decoCol:['#fff3b0','#ff8fc0'] },
+    { id:'heartdog', species:'dog', name:'לב',      cur:'bone', tab:'special', price:35,  fur:'#fff0f5', stripe:'#d46f90', snout:'#fffafc', car:['#ff6f91','#ffb3c7','#c93f68'], glass:'#fff0f5', deco:'heart',   decoCol:['#c9153f','#ff9ab5'] },
+    { id:'melondog', species:'dog', name:'אבטיח',   cur:'bone', tab:'special', price:50,  fur:'#ffb3bd', stripe:'#2fa84f', snout:'#fff0f1', car:['#c92a3d','#f0566a','#8e1223'], glass:'#ffe3e6', deco:'melon',   decoCol:['#ffd54a','#2fa84f'] },
+    { id:'candydog', species:'dog', name:'סוכריות', cur:'bone', tab:'special', price:75,  fur:'#f6d9ff', stripe:'#9a4fd4', snout:'#fff6ff', car:['#7a2fd4','#c08cff','#4a1894'], glass:'#f0e0ff', deco:'candy',   decoCol:['#5fe0d0','#ffffff'] },
+    { id:'stardog',  species:'dog', name:'כוכבים',  cur:'bone', tab:'special', price:90,  fur:'#e8e0ff', stripe:'#5a46a0', snout:'#fffaff', car:['#3a2a6b','#6b53c4','#231745'], glass:'#ded0ff', deco:'star',    decoCol:['#ffe36b','#fff6c9'], sparkle:true },
+    { id:'sundog',   species:'dog', name:'שמש',     cur:'bone', tab:'special', price:110, fur:'#ffd27a', stripe:'#d07a00', snout:'#fff2d0', car:['#ff7a1f','#ffc46b','#b04a00'], glass:'#ffeccf', deco:'sun',     decoCol:['#fff8d0','#fff2a0'], sparkle:true },
+    { id:'moondog',  species:'dog', name:'ירח',     cur:'bone', tab:'special', price:160, fur:'#c9d4ff', stripe:'#4a3f8a', snout:'#eef2ff', car:['#2a1b5e','#5e46b0','#150c33'], glass:'#d9ccff', deco:'moon',    decoCol:['#fff3b8','#dbe6ff'], sparkle:true },
+    { id:'glitterdog', species:'dog', name:'מנצנץ', cur:'bone', tab:'special', price:200, fur:'#e0fffb', stripe:'#00a090', snout:'#ffffff', car:['#00b3a4','#7ff0e0','#00776d'], glass:'#dffff9', deco:'glitter', decoCol:['#ffffff','#fff0a0'], sparkle:true },
+
+
+    // ✨ כלבים נדירים
+    { id:'wolf',     species:'dog', name:'זאב',     cur:'bone', price:250, fur:'#8b97a6', stripe:'#3b4653', snout:'#dfe7ee', car:['#2b3542','#60718a','#1a212b'], glass:'#cfe4ff', sparkle:true },
+    { id:'cerberus', species:'dog', name:'קרברוס',  cur:'bone', price:500, fur:'#5a2b2b', stripe:'#1a0c0c', snout:'#8a4a3a', car:['#3a0d0d','#8c2020','#1f0505'], glass:'#ffb3a0', sparkle:true },
+    { id:'alpha',    species:'dog', name:'אלפא',    cur:'bone', price:900, fur:'#f5f0e4', stripe:'#c9a227', snout:'#fffdf5', car:['#6b4f12','#e8c34a','#3f2d05'], glass:'#fff6d0', crown:true, sparkle:true },
+  ];
+
+  // ================= שמירה =================
+  const num = (k) => +(localStorage.getItem(k) || 0);
+  const store = {
+    get best()  { return num('catcar_best'); },  set best(v)  { localStorage.setItem('catcar_best', v); },
+    get fish()  { return num('catcar_fish'); },  set fish(v)  { localStorage.setItem('catcar_fish', v); },
+    get gems()  { return num('catcar_gems'); },  set gems(v)  { localStorage.setItem('catcar_gems', v); },
+    get bones() { return num('catcar_bones'); }, set bones(v) { localStorage.setItem('catcar_bones', v); },
+    get maxLevel() { return Math.max(1, num('catcar_level')); }, set maxLevel(v) { localStorage.setItem('catcar_level', v); },
+    get owned() {
+      try { const a = JSON.parse(localStorage.getItem('catcar_owned')); if (Array.isArray(a)) return a; } catch (e) {}
+      return ['classic'];
+    },
+    set owned(v) { localStorage.setItem('catcar_owned', JSON.stringify(v)); },
+    get skin()  { return localStorage.getItem('catcar_skin') || 'classic'; },
+    set skin(v) { localStorage.setItem('catcar_skin', v); },
+  };
+  const skinById = id => SKINS.find(s => s.id === id) || SKINS[0];
+
+  // ================= קנבס =================
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const W = 420, H = 680;
+  canvas.width = W; canvas.height = H;
+
+  function fit() {
+    const scale = Math.min(window.innerWidth / W, window.innerHeight / H);
+    canvas.style.width = (W * scale) + 'px';
+    canvas.style.height = (H * scale) + 'px';
+  }
+  window.addEventListener('resize', fit); fit();
+
+  const ROAD_X = 50, ROAD_W = W - 100;
+  const LANES = 3;
+  const laneX = i => ROAD_X + ROAD_W * (i + 0.5) / LANES;
+
+  // ================= מצב =================
+  const S = { HOME: 0, PLAY: 1, OVER: 2, SHOP: 3, WIN: 4 };
+  let state = S.HOME;
+  let score, runFish, level, stageT, speed, dist;
+  let obstacles, coins, spawnT, shake, finishY;
+  let roadOffset = 0, anim = 0;
+  let slowT = 0;                             // מהמורה
+  let nitros, nitroCharges = 0, nitroT = 0;  // ⚡ ניטרו
+  const NITRO_MAX = 3, NITRO_TIME = 2.5, NITRO_BOOST = 1.7;
+  let freeLane = 1, sinceSwitch = 0;
+
+  let skin = skinById(store.skin);
+
+  const car = { x: laneX(1), y: H - 140, w: 58, h: 96, vx: 0 };
+
+  function newRun() {
+    score = 0; runFish = 0; level = 1; dist = 0; roadOffset = 0;
+    nitroCharges = 0;
+    skin = skinById(store.skin);
+    newStage();
+  }
+  function newStage() {
+    stageT = 0; speed = 240 + level * 50;
+    obstacles = []; coins = []; nitros = []; spawnT = 0.6; shake = 0; finishY = null;
+    nitroT = 0;
+    freeLane = 1; sinceSwitch = 0;
+    slowT = 0;
+    car.x = laneX(1); car.vx = 0;
+  }
+
+  // ================= קלט =================
+  const keys = {};
+  addEventListener('keydown', e => {
+    const k = e.key.toLowerCase();
+    keys[k] = true;
+    if ([' ', 'arrowleft', 'arrowright', 'arrowup', 'arrowdown'].includes(k)) e.preventDefault();
+    if (k === ' ' || k === 'enter') {
+      if (state === S.HOME || state === S.OVER) startGame();
+      else if (state === S.WIN) nextStage();
+      else if (state === S.PLAY) useNitro();
+    }
+    if (state === S.PLAY && (k === 'arrowup' || k === 'w')) useNitro();
+  });
+  addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
+
+  let touchX = null;
+  const toLogical = clientX => {
+    const r = canvas.getBoundingClientRect();
+    return (clientX - r.left) / r.width * W;
+  };
+  canvas.addEventListener('pointerdown', e => { touchX = toLogical(e.clientX); canvas.setPointerCapture(e.pointerId); });
+  canvas.addEventListener('pointermove', e => { if (touchX !== null) touchX = toLogical(e.clientX); });
+  canvas.addEventListener('pointerup', () => touchX = null);
+  canvas.addEventListener('pointercancel', () => touchX = null);
+
+  // ================= ציור =================
+  function roundRect(g, x, y, w, h, r) {
+    g.beginPath();
+    g.moveTo(x + r, y);
+    g.arcTo(x + w, y, x + w, y + h, r);
+    g.arcTo(x + w, y + h, x, y + h, r);
+    g.arcTo(x, y + h, x, y, r);
+    g.arcTo(x, y, x + w, y, r);
+    g.closePath();
+  }
+
+  function drawRoad() {
+    ctx.fillStyle = '#2f8a46'; ctx.fillRect(0, 0, W, H);
+    for (let i = 0; i < 14; i++) {
+      const y = ((i * 70 + roadOffset * 0.6) % (H + 80)) - 40;
+      ctx.fillStyle = '#27703a';
+      ctx.beginPath(); ctx.ellipse(25, y, 22, 14, 0, 0, 7); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(W - 25, y + 35, 22, 14, 0, 0, 7); ctx.fill();
+    }
+    ctx.fillStyle = '#41464d'; ctx.fillRect(ROAD_X, 0, ROAD_W, H);
+    ctx.fillStyle = '#eceff3';
+    ctx.fillRect(ROAD_X - 6, 0, 6, H);
+    ctx.fillRect(ROAD_X + ROAD_W, 0, 6, H);
+    ctx.fillStyle = '#f5d442';
+    for (let l = 1; l < LANES; l++) {
+      const x = ROAD_X + ROAD_W * l / LANES - 3;
+      for (let y = (roadOffset % 70) - 70; y < H; y += 70) ctx.fillRect(x, y, 6, 40);
+    }
+  }
+
+  // 🏁 קו הסיום — משבצות שחור־לבן על כל רוחב הכביש
+  function drawFinish(y) {
+    const sq = 17, rows = 2;
+    for (let r = 0; r < rows; r++) {
+      for (let i = 0; i * sq < ROAD_W; i++) {
+        ctx.fillStyle = ((i + r) % 2 === 0) ? '#ffffff' : '#1b1d22';
+        ctx.fillRect(ROAD_X + i * sq, y + r * sq, Math.min(sq, ROAD_W - i * sq), sq);
+      }
+    }
+    // עמודים בצדדים + שלט
+    ctx.fillStyle = '#c9402f';
+    ctx.fillRect(ROAD_X - 14, y - 46, 10, 92);
+    ctx.fillRect(ROAD_X + ROAD_W + 4, y - 46, 10, 92);
+    ctx.fillStyle = '#c9402f';
+    roundRect(ctx, ROAD_X - 14, y - 52, ROAD_W + 28, 26, 7); ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 17px "Heebo", Arial';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('🏁  קו הסיום  🏁', W / 2, y - 39);
+    ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic';
+  }
+
+  // ============ קישוטי גוף הרכב ============
+  // סקין עם שדה deco מקבל ציור חוזר על הגוף. המיקומים נבחרו כך שלא יכסו את
+  // החלון (x ±21, y −28..12) ולא את הפנסים (|x| ≥ 7 בחזית) — אחרת הנהג נעלם.
+  const DECO_SPOTS = [[-15, 24, 7, 0.25], [14, 28, 6, -0.3], [-2, 40, 6, 0.15], [0, -34, 4.5, -0.2]];
+
+  function decoFlower(g, r, c) {                 // 🌸 פרח חמישה עלים
+    g.fillStyle = c[0];
+    for (let i = 0; i < 5; i++) {
+      const a = i * Math.PI * 2 / 5;
+      g.beginPath();
+      g.ellipse(Math.cos(a) * r * .55, Math.sin(a) * r * .55, r * .46, r * .32, a, 0, 7);
+      g.fill();
+    }
+    g.fillStyle = c[1];
+    g.beginPath(); g.arc(0, 0, r * .33, 0, 7); g.fill();
+  }
+
+  function decoMelon(g, r, c) {                  // 🍉 פלח אבטיח
+    g.fillStyle = c[1];
+    g.beginPath(); g.arc(0, 0, r, Math.PI, 0); g.closePath(); g.fill();
+    g.fillStyle = c[0];
+    g.beginPath(); g.arc(0, 0, r * .76, Math.PI, 0); g.closePath(); g.fill();
+    g.fillStyle = '#2a1a14';
+    [[-r * .38, -r * .28], [0, -r * .44], [r * .38, -r * .28]].forEach(sd => {
+      g.beginPath(); g.ellipse(sd[0], sd[1], r * .1, r * .15, 0, 0, 7); g.fill();
+    });
+  }
+
+  function decoCandy(g, r, c) {                  // 🍬 סוכרייה בעטיפה
+    g.fillStyle = c[0];
+    g.beginPath();
+    g.moveTo(-r * 1.6, -r * .6); g.lineTo(-r * .7, 0); g.lineTo(-r * 1.6, r * .6); g.closePath(); g.fill();
+    g.beginPath();
+    g.moveTo(r * 1.6, -r * .6); g.lineTo(r * .7, 0); g.lineTo(r * 1.6, r * .6); g.closePath(); g.fill();
+    g.fillStyle = c[1];
+    g.beginPath(); g.arc(0, 0, r * .85, 0, 7); g.fill();
+    g.strokeStyle = c[0]; g.lineWidth = Math.max(1.3, r * .26);
+    g.beginPath(); g.arc(0, 0, r * .45, 0.4, 3.7); g.stroke();
+  }
+
+  function decoSun(g, r, c) {                    // ☀️ שמש עם קרניים
+    g.strokeStyle = c[1]; g.lineWidth = Math.max(1.2, r * .22);
+    for (let i = 0; i < 8; i++) {
+      const a = i * Math.PI / 4;
+      g.beginPath();
+      g.moveTo(Math.cos(a) * r * .78, Math.sin(a) * r * .78);
+      g.lineTo(Math.cos(a) * r * 1.2, Math.sin(a) * r * 1.2);
+      g.stroke();
+    }
+    g.fillStyle = c[0];
+    g.beginPath(); g.arc(0, 0, r * .62, 0, 7); g.fill();
+  }
+
+  function decoMoon(g, r, c) {                   // 🌙 סהר וכוכב
+    // שני קשתות שנפגשות בדיוק בנקודות החיתוך של שני המעגלים — בלי חיתוך ctx
+    const TH = 1.115, PH = 1.637;
+    g.fillStyle = c[0];
+    g.beginPath();
+    g.arc(0, 0, r, TH, Math.PI * 2 - TH);
+    g.arc(r * .5, 0, r * .9, -PH, PH, true);
+    g.closePath(); g.fill();
+    g.fillStyle = c[1];
+    const sx = r * .95, sy = -r * .75, s = r * .34;
+    g.beginPath();
+    g.moveTo(sx, sy - s);        g.lineTo(sx + s * .35, sy - s * .35);
+    g.lineTo(sx + s, sy);        g.lineTo(sx + s * .35, sy + s * .35);
+    g.lineTo(sx, sy + s);        g.lineTo(sx - s * .35, sy + s * .35);
+    g.lineTo(sx - s, sy);        g.lineTo(sx - s * .35, sy - s * .35);
+    g.closePath(); g.fill();
+  }
+
+  function decoHeart(g, r, c) {                  // 💖 לב
+    g.fillStyle = c[0];
+    g.beginPath();
+    g.moveTo(0, r * .95);
+    g.bezierCurveTo(-r * 1.45, -r * .25, -r * .55, -r * 1.15, 0, -r * .35);
+    g.bezierCurveTo(r * .55, -r * 1.15, r * 1.45, -r * .25, 0, r * .95);
+    g.closePath(); g.fill();
+    g.fillStyle = c[1];
+    g.beginPath(); g.ellipse(-r * .38, -r * .3, r * .17, r * .24, -0.5, 0, 7); g.fill();
+  }
+
+  function decoStar(g, r, c) {                   // ⭐ כוכב חמישה קודקודים
+    g.fillStyle = c[0];
+    g.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const a = -Math.PI / 2 + i * Math.PI / 5, rad = i % 2 ? r * .45 : r;
+      const px = Math.cos(a) * rad, py = Math.sin(a) * rad;
+      i ? g.lineTo(px, py) : g.moveTo(px, py);
+    }
+    g.closePath(); g.fill();
+    g.fillStyle = c[1];
+    g.beginPath(); g.arc(0, 0, r * .22, 0, 7); g.fill();
+  }
+
+  function decoGlitter(g, r, c, t) {             // ✨ נצנוץ מרצד
+    g.globalAlpha = 0.55 + 0.45 * Math.sin((t || 0) * 3 + r);
+    g.fillStyle = c[0];
+    g.beginPath();
+    g.moveTo(0, -r);          g.lineTo(r * .22, -r * .22);
+    g.lineTo(r, 0);           g.lineTo(r * .22, r * .22);
+    g.lineTo(0, r);           g.lineTo(-r * .22, r * .22);
+    g.lineTo(-r, 0);          g.lineTo(-r * .22, -r * .22);
+    g.closePath(); g.fill();
+    g.globalAlpha = 1;
+    g.fillStyle = c[1];
+    g.beginPath(); g.arc(r * .85, r * .8, r * .17, 0, 7); g.fill();
+    g.beginPath(); g.arc(-r * .9, -r * .7, r * .14, 0, 7); g.fill();
+  }
+
+  const DECO = { flower: decoFlower, melon: decoMelon, candy: decoCandy, sun: decoSun,
+                 moon: decoMoon, heart: decoHeart, star: decoStar, glitter: decoGlitter };
+
+  function drawDeco(g, sk, time) {
+    const paint = DECO[sk.deco];
+    if (!paint) return;
+    const c = sk.decoCol || ['#ffffff', '#ffd34d'];
+    DECO_SPOTS.forEach(sp => {
+      g.save();
+      g.translate(sp[0], sp[1]);
+      g.rotate(sp[3]);
+      paint(g, sp[2], c, time);
+      g.restore();
+    });
+  }
+
+  function drawCatCar(g, x, y, w, h, sk, tilt, time) {
+    g.save();
+    g.translate(x, y);
+    if (tilt) g.rotate(tilt);
+
+    g.fillStyle = 'rgba(0,0,0,.28)';
+    roundRect(g, -w / 2 + 4, -h / 2 + 10, w, h, 14); g.fill();
+
+    const grad = g.createLinearGradient(-w / 2, 0, w / 2, 0);
+    grad.addColorStop(0, sk.car[0]); grad.addColorStop(.5, sk.car[1]); grad.addColorStop(1, sk.car[2]);
+    g.fillStyle = grad;
+    roundRect(g, -w / 2, -h / 2, w, h, 14); g.fill();
+
+    g.fillStyle = '#1b1d22';
+    roundRect(g, -w / 2 - 6, -h / 2 + 14, 9, 24, 4); g.fill();
+    roundRect(g, w / 2 - 3, -h / 2 + 14, 9, 24, 4); g.fill();
+    roundRect(g, -w / 2 - 6, h / 2 - 38, 9, 24, 4); g.fill();
+    roundRect(g, w / 2 - 3, h / 2 - 38, 9, 24, 4); g.fill();
+
+    g.fillStyle = '#fff4c2';
+    roundRect(g, -w / 2 + 7, -h / 2 + 3, 13, 7, 3); g.fill();
+    roundRect(g, w / 2 - 20, -h / 2 + 3, 13, 7, 3); g.fill();
+
+    g.fillStyle = sk.glass;
+    roundRect(g, -w / 2 + 8, -h / 2 + 20, w - 16, 40, 10); g.fill();
+
+    drawDeco(g, sk, time);
+
+    // ----- הנהג: חתול או כלב -----
+    const cy = -h / 2 + 40;
+    const isDog = sk.species === 'dog';
+
+    if (isDog) {
+      // אוזניים שמוטות
+      g.fillStyle = sk.stripe;
+      g.beginPath(); g.ellipse(-16, cy + 1, 6, 13, 0.25, 0, 7); g.fill();
+      g.beginPath(); g.ellipse(16, cy + 1, 6, 13, -0.25, 0, 7); g.fill();
+    } else {
+      // אוזניים מחודדות
+      g.fillStyle = sk.fur;
+      g.beginPath();
+      g.moveTo(-15, cy - 13); g.lineTo(-9, cy - 24); g.lineTo(-3, cy - 12); g.closePath(); g.fill();
+      g.beginPath();
+      g.moveTo(15, cy - 13); g.lineTo(9, cy - 24); g.lineTo(3, cy - 12); g.closePath(); g.fill();
+    }
+
+    g.fillStyle = sk.fur;
+    g.beginPath(); g.arc(0, cy, 16, 0, 7); g.fill();
+
+    if (isDog) {
+      // כתמים (דלמטי)
+      if (sk.spots) {
+        g.fillStyle = sk.stripe;
+        g.beginPath(); g.arc(-9, cy - 7, 3.6, 0, 7); g.fill();
+        g.beginPath(); g.arc(10, cy - 9, 2.6, 0, 7); g.fill();
+        g.beginPath(); g.arc(-12, cy + 5, 2.4, 0, 7); g.fill();
+      }
+      // חוטם
+      g.fillStyle = sk.snout || '#f0d9bd';
+      g.beginPath(); g.ellipse(0, cy + 7, 10, 7.5, 0, 0, 7); g.fill();
+      g.fillStyle = '#2a2018';
+      g.beginPath(); g.ellipse(0, cy + 3, 3.6, 2.8, 0, 0, 7); g.fill();
+      g.strokeStyle = '#2a2018'; g.lineWidth = 1.2;
+      g.beginPath(); g.moveTo(0, cy + 5.5); g.lineTo(0, cy + 9); g.stroke();
+      // לשון
+      g.fillStyle = '#ff8fa3';
+      g.beginPath(); g.ellipse(0, cy + 13, 3.4, 4, 0, 0, 7); g.fill();
+    } else {
+      // פסים
+      g.strokeStyle = sk.stripe; g.lineWidth = 2.5;
+      g.beginPath(); g.moveTo(-5, cy - 13); g.lineTo(-3, cy - 7); g.stroke();
+      g.beginPath(); g.moveTo(3, cy - 14); g.lineTo(1, cy - 8); g.stroke();
+    }
+
+    g.fillStyle = '#17202b';
+    g.beginPath(); g.ellipse(-6, cy - (isDog ? 5 : 1), 2.6, 3.4, 0, 0, 7); g.fill();
+    g.beginPath(); g.ellipse(6, cy - (isDog ? 5 : 1), 2.6, 3.4, 0, 0, 7); g.fill();
+    g.fillStyle = '#fff';
+    g.beginPath(); g.arc(-5, cy - (isDog ? 6.4 : 2.4), 1, 0, 7); g.fill();
+    g.beginPath(); g.arc(7, cy - (isDog ? 6.4 : 2.4), 1, 0, 7); g.fill();
+
+    if (!isDog) {
+      g.fillStyle = '#ff8fa3';
+      g.beginPath(); g.moveTo(0, cy + 4); g.lineTo(-2.6, cy + 1.5); g.lineTo(2.6, cy + 1.5); g.closePath(); g.fill();
+      g.strokeStyle = '#2a2018'; g.lineWidth = 1;
+      [-1, 1].forEach(sg => {
+        g.beginPath(); g.moveTo(sg * 5, cy + 3); g.lineTo(sg * 17, cy + 1); g.stroke();
+        g.beginPath(); g.moveTo(sg * 5, cy + 5); g.lineTo(sg * 17, cy + 7); g.stroke();
+      });
+    }
+
+    g.fillStyle = sk.fur;
+    g.beginPath(); g.arc(-13, cy + 17, 5, 0, 7); g.fill();
+    g.beginPath(); g.arc(13, cy + 17, 5, 0, 7); g.fill();
+
+    // כתר לסקיני יוקרה
+    if (sk.crown) {
+      g.fillStyle = '#ffd34d';
+      g.beginPath();
+      g.moveTo(-11, cy - 17); g.lineTo(-11, cy - 26); g.lineTo(-5, cy - 21);
+      g.lineTo(0, cy - 29); g.lineTo(5, cy - 21); g.lineTo(11, cy - 26);
+      g.lineTo(11, cy - 17); g.closePath(); g.fill();
+    }
+    // נצנוץ לסקינים יקרים
+    if (sk.sparkle) {
+      const tt = time || 0;
+      for (let i = 0; i < 3; i++) {
+        const a = (Math.sin(tt * 2.5 + i * 2.1) + 1) / 2;
+        const sx = [-24, 24, -20][i], sy = [-h / 2 + 12, -h / 2 + 30, h / 2 - 20][i];
+        g.globalAlpha = 0.25 + a * 0.75;
+        g.fillStyle = '#fffbe6';
+        g.beginPath();
+        g.moveTo(sx, sy - 5); g.lineTo(sx + 2, sy); g.lineTo(sx + 6, sy);
+        g.lineTo(sx + 2, sy + 2); g.lineTo(sx, sy + 6); g.lineTo(sx - 2, sy + 2);
+        g.lineTo(sx - 6, sy); g.lineTo(sx - 2, sy); g.closePath(); g.fill();
+      }
+      g.globalAlpha = 1;
+    }
+
+    g.restore();
+  }
+
+  // ============ המכשולים ============
+  // kind: 'fatal' = סוף משחק | 'bump' = מפריע בלבד, מותר גם במסדרון הבטוח
+  const OB_DEF = {
+    barrier: { kind:'fatal', w:64, h:26 },   // מחסום דרכים
+    barrel:  { kind:'fatal', w:44, h:46 },   // חבית שמתגלגלת הצידה
+    truck:   { kind:'fatal', w:58, h:112 },  // משאית איטית
+    bump:    { kind:'bump',  w:78, h:22 },   // מהמורה — מאטה
+  };
+  const FATAL_TYPES = ['barrier', 'barrel', 'truck'];
+
+  function drawObstacle(o) {
+    ctx.save();
+    ctx.translate(o.x, o.y);
+
+    if (o.kind === 'fatal') {
+      ctx.fillStyle = 'rgba(0,0,0,.25)';
+      ctx.beginPath(); ctx.ellipse(3, o.h / 2 - 4, o.w / 2, 8, 0, 0, 7); ctx.fill();
+    }
+
+    if (o.type === 'barrier') {
+      // רגליים
+      ctx.fillStyle = '#5b6068';
+      ctx.fillRect(-o.w / 2 + 4, o.h / 2 - 8, 7, 10);
+      ctx.fillRect(o.w / 2 - 11, o.h / 2 - 8, 7, 10);
+      // לוח עם פסים אלכסוניים
+      ctx.fillStyle = '#f2f2f0';
+      roundRect(ctx, -o.w / 2, -o.h / 2, o.w, o.h - 8, 4); ctx.fill();
+      ctx.save();
+      roundRect(ctx, -o.w / 2, -o.h / 2, o.w, o.h - 8, 4); ctx.clip();
+      ctx.fillStyle = '#d6322a';
+      for (let x = -o.w / 2 - 20; x < o.w / 2 + 20; x += 18) {
+        ctx.beginPath();
+        ctx.moveTo(x, -o.h / 2); ctx.lineTo(x + 9, -o.h / 2);
+        ctx.lineTo(x + 9 - 14, o.h / 2); ctx.lineTo(x - 14, o.h / 2);
+        ctx.closePath(); ctx.fill();
+      }
+      ctx.restore();
+      // פנס מהבהב
+      ctx.fillStyle = (Math.sin(anim * 7) > 0) ? '#ffcc33' : '#7a6420';
+      ctx.beginPath(); ctx.arc(0, -o.h / 2 - 3, 4, 0, 7); ctx.fill();
+
+    } else if (o.type === 'barrel') {
+      const r = o.w / 2;
+      const g = ctx.createLinearGradient(-r, 0, r, 0);
+      g.addColorStop(0, '#9a3410'); g.addColorStop(.45, '#e8622a'); g.addColorStop(1, '#8a2d0c');
+      ctx.fillStyle = g;
+      roundRect(ctx, -r, -o.h / 2, o.w, o.h, 9); ctx.fill();
+      // חישוקים
+      ctx.fillStyle = 'rgba(0,0,0,.35)';
+      ctx.fillRect(-r, -o.h / 2 + 8, o.w, 4);
+      ctx.fillRect(-r, o.h / 2 - 12, o.w, 4);
+      // סמל סכנה
+      ctx.fillStyle = '#ffd34d';
+      ctx.beginPath();
+      ctx.moveTo(0, -7); ctx.lineTo(8, 7); ctx.lineTo(-8, 7); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#4a2a00';
+      ctx.fillRect(-1.3, -2, 2.6, 5);
+      ctx.fillRect(-1.3, 4, 2.6, 2);
+
+    } else if (o.type === 'truck') {
+      ctx.fillStyle = '#1b1d22';
+      roundRect(ctx, -o.w / 2 - 5, -o.h / 2 + 16, 8, 24, 4); ctx.fill();
+      roundRect(ctx, o.w / 2 - 3, -o.h / 2 + 16, 8, 24, 4); ctx.fill();
+      roundRect(ctx, -o.w / 2 - 5, o.h / 2 - 42, 8, 26, 4); ctx.fill();
+      roundRect(ctx, o.w / 2 - 3, o.h / 2 - 42, 8, 26, 4); ctx.fill();
+      // תא נהג (למטה — נוסע באותו כיוון)
+      ctx.fillStyle = o.color;
+      roundRect(ctx, -o.w / 2, o.h / 2 - 40, o.w, 40, 9); ctx.fill();
+      ctx.fillStyle = '#cfe9ff';
+      roundRect(ctx, -o.w / 2 + 7, o.h / 2 - 34, o.w - 14, 20, 6); ctx.fill();
+      // מכולה
+      ctx.fillStyle = '#dfe3e8';
+      roundRect(ctx, -o.w / 2 + 2, -o.h / 2, o.w - 4, o.h - 44, 5); ctx.fill();
+      ctx.strokeStyle = '#aab2bb'; ctx.lineWidth = 2;
+      for (let y = -o.h / 2 + 10; y < o.h / 2 - 48; y += 13) {
+        ctx.beginPath(); ctx.moveTo(-o.w / 2 + 5, y); ctx.lineTo(o.w / 2 - 5, y); ctx.stroke();
+      }
+      ctx.fillStyle = '#ff4d4d';
+      roundRect(ctx, -o.w / 2 + 6, o.h / 2 - 7, 12, 5, 2); ctx.fill();
+      roundRect(ctx, o.w / 2 - 18, o.h / 2 - 7, 12, 5, 2); ctx.fill();
+
+    } else {   // bump — מהמורה
+      ctx.fillStyle = '#2a2d33';
+      roundRect(ctx, -o.w / 2, -o.h / 2, o.w, o.h, 5); ctx.fill();
+      ctx.fillStyle = '#f0c040';
+      for (let x = -o.w / 2 + 4; x < o.w / 2 - 8; x += 16) {
+        ctx.beginPath();
+        ctx.moveTo(x, o.h / 2 - 4); ctx.lineTo(x + 7, -o.h / 2 + 4);
+        ctx.lineTo(x + 12, -o.h / 2 + 4); ctx.lineTo(x + 5, o.h / 2 - 4);
+        ctx.closePath(); ctx.fill();
+      }
+      ctx.fillStyle = 'rgba(255,255,255,.18)';
+      ctx.fillRect(-o.w / 2, -o.h / 2, o.w, 3);
+    }
+    ctx.restore();
+  }
+
+  function drawNitro(n) {
+    ctx.save();
+    ctx.translate(n.x, n.y);
+    const pulse = 1 + Math.sin(anim * 6 + n.y) * 0.08;
+    ctx.scale(pulse, pulse);
+    ctx.fillStyle = 'rgba(46,197,255,.28)';
+    ctx.beginPath(); ctx.arc(0, 0, 20, 0, 7); ctx.fill();
+    ctx.fillStyle = '#1b6e92';
+    roundRect(ctx, -11, -15, 22, 30, 6); ctx.fill();
+    ctx.fillStyle = '#2ec5ff';
+    roundRect(ctx, -9, -13, 18, 20, 5); ctx.fill();
+    ctx.fillStyle = '#9ce9ff';
+    roundRect(ctx, -6, -18, 12, 5, 2); ctx.fill();
+    ctx.fillStyle = '#fff6b0';
+    ctx.beginPath();
+    ctx.moveTo(2, -10); ctx.lineTo(-5, -1); ctx.lineTo(-0.5, -1);
+    ctx.lineTo(-3, 7); ctx.lineTo(5, -3); ctx.lineTo(0.5, -3); ctx.closePath(); ctx.fill();
+    ctx.restore();
+  }
+
+  function drawNitroFx() {
+    // קווי מהירות על הכביש
+    ctx.strokeStyle = 'rgba(255,255,255,.4)';
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 9; i++) {
+      const x = ROAD_X + 14 + ((i * 53 + anim * 97) % (ROAD_W - 28));
+      const y = ((i * 131 + anim * 1700) % (H + 160)) - 80;
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y + 46); ctx.stroke();
+    }
+    // להבות מאחורי הרכב
+    ctx.save();
+    ctx.translate(car.x, car.y + car.h / 2);
+    for (const dx of [-14, 14]) {
+      const len = 26 + Math.random() * 22;
+      ctx.fillStyle = 'rgba(255,170,40,.9)';
+      ctx.beginPath();
+      ctx.moveTo(dx - 7, 0); ctx.lineTo(dx + 7, 0); ctx.lineTo(dx, len); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = 'rgba(160,230,255,.95)';
+      ctx.beginPath();
+      ctx.moveTo(dx - 3.5, 0); ctx.lineTo(dx + 3.5, 0); ctx.lineTo(dx, len * 0.55); ctx.closePath(); ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawBone(f) {
+    ctx.save();
+    ctx.translate(f.x, f.y);
+    ctx.rotate(Math.sin(anim * 3 + f.y) * 0.25);
+    ctx.fillStyle = '#f3e3cb';
+    ctx.fillRect(-9, -3.5, 18, 7);
+    [-10, 10].forEach(sx => {
+      ctx.beginPath(); ctx.arc(sx, -4.5, 5, 0, 7); ctx.fill();
+      ctx.beginPath(); ctx.arc(sx, 4.5, 5, 0, 7); ctx.fill();
+    });
+    ctx.fillStyle = 'rgba(160,130,95,.35)';
+    ctx.fillRect(-9, 1, 18, 2.5);
+    ctx.restore();
+  }
+
+  function drawFish(f) {
+    ctx.save();
+    ctx.translate(f.x, f.y);
+    ctx.rotate(Math.sin(anim * 3 + f.y) * 0.25);
+    ctx.fillStyle = '#7fd7ff';
+    ctx.beginPath(); ctx.ellipse(0, 0, 13, 8, 0, 0, 7); ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(11, 0); ctx.lineTo(20, -8); ctx.lineTo(20, 8); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#143b52';
+    ctx.beginPath(); ctx.arc(-6, -2, 2, 0, 7); ctx.fill();
+    ctx.restore();
+  }
+
+  // ================= לוגיקה =================
+  // ---- מסדרון בטוח ----
+  // יש תמיד נתיב אחד שלא נוצרים בו מכשולים קטלניים כלל. הוא מתחלף רק
+  // לנתיב סמוך, ורק כשהנתיב החדש פנוי לגמרי — כך אי אפשר להיחסם.
+  function laneBusy(l) {
+    return obstacles.some(o => o.kind === 'fatal' &&
+      Math.abs(o.x - laneX(l)) < 60 && o.y < car.y + 90);
+  }
+
+  // מהירות הנפילה של מכשול — נוסחה אחת, כדי שלא תתפצל בין המקומות שמשתמשים בה
+  const obSpeed = o => o.type === 'truck' ? Math.max(speed * 0.6, speed - 70) : speed;
+
+  function maybeMoveCorridor() {
+    sinceSwitch++;
+    if (sinceSwitch < Math.max(3, 9 - level)) return;
+    const dir = Math.random() < 0.5 ? -1 : 1;
+    for (const c of [freeLane + dir, freeLane - dir]) {
+      if (c >= 0 && c < LANES && !laneBusy(c)) { freeLane = c; sinceSwitch = 0; return; }
+    }
+  }
+
+  function makeObstacle(lane, type, yOff) {
+    const def = OB_DEF[type], half = def.w / 2;
+    const jx = laneX(lane) + (Math.random() * 2 - 1) * JITTER;
+    const truckColors = ['#4a7bd6', '#8e5bd6', '#2fae8c', '#d6a63f'];
+    obstacles.push({
+      type, kind: def.kind, lane,
+      x: Math.max(ROAD_X + half, Math.min(ROAD_X + ROAD_W - half, jx)), y: -80 - yOff,
+      w: def.w, h: def.h,
+      color: truckColors[(Math.random() * truckColors.length) | 0],
+      roll: type === 'barrel' ? (Math.random() < 0.5 ? -1 : 1) : 0,
+    });
+  }
+
+  function spawn() {
+    maybeMoveCorridor();
+
+    const others = [0, 1, 2].filter(l => l !== freeLane);
+    if (Math.random() < 0.5) others.reverse();
+    const blocked = Math.random() < (0.3 + level * 0.04) ? 2 : 1;
+    for (let k = 0; k < blocked; k++) {
+      makeObstacle(others[k], FATAL_TYPES[(Math.random() * FATAL_TYPES.length) | 0], k * 20);
+    }
+    // מהמורה — רק מאטה, ולכן מותרת בכל נתיב כולל המסדרון הבטוח
+    if (Math.random() < 0.3) {
+      const lane = Math.random() < 0.6 ? freeLane : others[(Math.random() * others.length) | 0];
+      makeObstacle(lane, 'bump', 40);
+    }
+
+    if (Math.random() < 0.68) {
+      const lane = Math.random() < 0.75 ? freeLane : others[blocked % others.length];
+      coins.push({ x: laneX(lane), y: -200 });
+    }
+    // ⚡ מיכל ניטרו — תמיד במסדרון הבטוח כדי שיהיה בר-השגה
+    if (nitroCharges < NITRO_MAX && Math.random() < 0.13) {
+      nitros.push({ x: laneX(freeLane), y: -300 });
+    }
+  }
+
+  function hit(o) {
+    return Math.abs(car.x - o.x) < (car.w + o.w) / 2 - 3 &&
+           Math.abs(car.y - o.y) < (car.h + o.h) / 2 - 8;
+  }
+
+  function useNitro() {
+    if (state !== S.PLAY || nitroCharges <= 0 || nitroT > 0) return;
+    nitroCharges--;
+    nitroT = NITRO_TIME;
+    shake = 0.3;
+  }
+
+  function update(dt) {
+    anim += dt;
+    if (state !== S.PLAY) return;
+
+    stageT += dt;
+    speed = Math.min(700, 240 + level * 50 + stageT * 3.5);
+    if (slowT > 0) { slowT -= dt; speed *= 0.55; }     // מהמורה — האטה אמיתית שנמשכת בזמן
+    if (nitroT > 0) { nitroT -= dt; speed *= NITRO_BOOST; slowT = 0; }   // ⚡ ניטרו גובר על האטה
+    dist += speed * dt;
+    roadOffset += speed * dt;
+    score = Math.floor(dist / 10);
+
+    // 🏁 קו הסיום מופיע כשנגמר הזמן — ומפסיקים לייצר מכשולים חדשים
+    if (finishY === null && stageT >= STAGE_TIME) finishY = -140;
+
+    let dir = 0;
+    if (keys['arrowleft'] || keys['a']) dir -= 1;
+    if (keys['arrowright'] || keys['d']) dir += 1;
+    if (touchX !== null) {
+      const d = touchX - car.x;
+      dir = Math.abs(d) < 4 ? 0 : Math.sign(d);
+    }
+    car.vx += dir * 2600 * dt;
+    car.vx *= Math.pow(0.0015, dt);
+    car.vx = Math.max(-520, Math.min(520, car.vx));
+    car.x += car.vx * dt;
+
+    const minX = ROAD_X + car.w / 2 + 2, maxX = ROAD_X + ROAD_W - car.w / 2 - 2;
+    if (car.x < minX) { car.x = minX; car.vx = 0; }
+    if (car.x > maxX) { car.x = maxX; car.vx = 0; }
+
+    if (finishY === null) {
+      spawnT -= dt;
+      if (spawnT <= 0) { spawn(); spawnT = Math.max(0.40, 1.15 - stageT * 0.006 - level * 0.04); }
+    } else {
+      finishY += speed * dt;
+      if (finishY >= car.y) { stageClear(); return; }
+    }
+
+    for (const o of obstacles) {
+      o.y += obSpeed(o) * dt;
+      if (o.roll) {
+        o.x += o.roll * 55 * dt;
+        const lo = Math.max(ROAD_X + o.w / 2, laneX(o.lane) - 30);
+        const hi = Math.min(ROAD_X + ROAD_W - o.w / 2, laneX(o.lane) + 30);
+        if (o.x < lo) { o.x = lo; o.roll = 1; }
+        if (o.x > hi) { o.x = hi; o.roll = -1; }
+      }
+    }
+    for (const f of coins) f.y += speed * dt;
+    for (const n of nitros) n.y += speed * dt;
+
+    for (const o of obstacles) {
+      if (!hit(o)) continue;
+      if (nitroT > 0) {                       // ⚡ חסין — מרסק הכול בדרך
+        if (!o.used) { o.used = true; o.dead = true; dist += 150; shake = Math.max(shake, 0.2); }
+        continue;
+      }
+      if (o.kind === 'fatal') { shake = 0.6; gameOver(); return; }
+      if (o.used) continue;
+      o.used = true;
+      dist -= 200;
+      shake = 0.4; slowT = 0.9;
+    }
+    for (let i = coins.length - 1; i >= 0; i--) {
+      const f = coins[i];
+      if (Math.abs(car.x - f.x) < 34 && Math.abs(car.y - f.y) < 50) {
+        dist += 250; runFish++; coins.splice(i, 1);
+      }
+    }
+
+    for (let i = nitros.length - 1; i >= 0; i--) {
+      const n = nitros[i];
+      if (Math.abs(car.x - n.x) < 36 && Math.abs(car.y - n.y) < 52) {
+        nitroCharges = Math.min(NITRO_MAX, nitroCharges + 1);
+        nitros.splice(i, 1);
+      }
+    }
+
+    obstacles = obstacles.filter(o => o.y < H + 120 && !o.dead);
+    coins = coins.filter(f => f.y < H + 60);
+    nitros = nitros.filter(n => n.y < H + 60);
+    if (shake > 0) shake -= dt;
+
+    const left = Math.max(0, Math.ceil(STAGE_TIME - stageT));
+    const tEl = el('timer');
+    tEl.textContent = finishY === null ? '⏱ ' + left : '🏁 קו הסיום!';
+    tEl.className = (finishY !== null || left <= 5) ? 'urgent' : '';
+    el('level').textContent = level;
+    el('score').textContent = score;
+    el('runFish').textContent = runFish;
+    const nb = el('btnNitro');
+    nb.textContent = nitroT > 0 ? '⚡ ניטרו!' : '⚡ ' + nitroCharges;
+    nb.className = nitroT > 0 ? 'active' : (nitroCharges ? '' : 'empty');
+  }
+
+  function render() {
+    ctx.save();
+    if (shake > 0) ctx.translate((Math.random() - .5) * 14 * shake, (Math.random() - .5) * 14 * shake);
+    drawRoad();
+    if (finishY !== null) drawFinish(finishY);
+    coins.forEach(skin.species === 'dog' ? drawBone : drawFish);
+    nitros.forEach(drawNitro);
+    obstacles.forEach(drawObstacle);
+    if (nitroT > 0) drawNitroFx();
+    if (state !== S.OVER || Math.floor(anim * 8) % 2 === 0) {
+      const tilt = Math.max(-0.18, Math.min(0.18, car.vx / 1800));
+      drawCatCar(ctx, car.x, car.y, car.w, car.h, skin, tilt, anim);
+    }
+    ctx.restore();
+  }
+
+  let last = performance.now();
+  function loop(t) {
+    const dt = Math.min(0.033, (t - last) / 1000);
+    last = t;
+    update(dt);
+    render();
+    requestAnimationFrame(loop);
+  }
+
+  // ================= מסכים =================
+  const el = id => document.getElementById(id);
+  const SCREENS = ['Home', 'Shop', 'Win', 'Over'];
+  function show(name) {
+    SCREENS.forEach(n => el('screen' + n).classList.toggle('hidden', n !== name));
+    el('hud').classList.toggle('hidden', name !== null);
+    el('btnNitro').classList.add('hidden');
+  }
+  function showGame() {
+    SCREENS.forEach(n => el('screen' + n).classList.add('hidden'));
+    el('hud').classList.remove('hidden');
+    el('btnNitro').classList.remove('hidden');
+  }
+
+  function goHome() {
+    state = S.HOME;
+    newRun();
+    el('homeFish').textContent = store.fish;
+    el('homeBones').textContent = store.bones;
+    el('homeGems').textContent = store.gems;
+    el('homeBest').textContent = store.best;
+    el('homeLevel').textContent = store.maxLevel;
+    show('Home');
+  }
+
+  // לאיזה ארנק נזקפים האיספים של הריצה הנוכחית
+  const pickKey  = () => skin.species === 'dog' ? 'bones' : 'fish';
+  const pickIcon = () => skin.species === 'dog' ? '🦴' : '🐟';
+  const pickName = () => skin.species === 'dog' ? 'עצמות' : 'דגים';
+  function creditPickups() {
+    const k = pickKey();
+    store[k] = store[k] + runFish;
+  }
+
+  function startGame() {
+    Music.start();
+    newRun();
+    state = S.PLAY;
+    el('pickIcon').textContent = pickIcon();
+    el('level').textContent = 1;
+    el('score').textContent = 0;
+    el('runFish').textContent = 0;
+    el('timer').textContent = '⏱ ' + STAGE_TIME;
+    showGame();
+  }
+
+  // סיום שלב — יהלום! 💎
+  function stageClear() {
+    state = S.WIN;
+    store.gems = store.gems + 1;
+    creditPickups();
+    if (level > store.maxLevel) store.maxLevel = level;
+    if (score > store.best) store.best = score;
+    el('winMsg').innerHTML =
+      `עברת את שלב <b>${level}</b> — דקה שלמה על הכביש!<br>` +
+      `קיבלת <b>💎 יהלום</b> — סה״כ ברשותך <b>${store.gems}</b><br>` +
+      `${pickIcon()} ${runFish} ${pickName()} בשלב · ניקוד <b>${score}</b>`;
+    runFish = 0;             // כבר נשמרו בארנק
+    show('Win');
+  }
+
+  function nextStage() {
+    Music.start();
+    level++;
+    newStage();
+    state = S.PLAY;
+    el('pickIcon').textContent = pickIcon();
+    el('level').textContent = level;
+    el('runFish').textContent = 0;
+    el('timer').textContent = '⏱ ' + STAGE_TIME;
+    showGame();
+  }
+
+  function gameOver() {
+    state = S.OVER;
+    creditPickups();
+    const isRecord = score > store.best;
+    if (isRecord) store.best = score;
+    el('overMsg').innerHTML =
+      `נעצרת בשלב <b>${level}</b>, ${Math.ceil(STAGE_TIME - stageT)} שניות לפני קו הסיום.<br>` +
+      `ניקוד: <b>${score}</b>${isRecord ? ' 🎉 שיא חדש!' : ''}<br>` +
+      `אספת <b>${pickIcon()} ${runFish}</b> ${pickName()} — ברשותך <b>${store.fish}</b> 🐟 · <b>${store.bones}</b> 🦴 · <b>${store.gems}</b> 💎<br>` +
+      (skin.species === 'dog' ? `הכלב בסדר, רק קצת מופתע 🐶` : `החתול בסדר, רק קצת מופתע 😿`);
+    show('Over');
+  }
+
+  // ================= חנות =================
+  let shopTab = 'fish';
+  function openShop() {
+    Music.start();
+    state = S.SHOP;
+    renderShop();
+    show('Shop');
+  }
+
+  function renderShop() {
+    el('shopFish').textContent = store.fish;
+    el('shopBones').textContent = store.bones;
+    el('shopGems').textContent = store.gems;
+    el('tabFish').className = shopTab === 'fish' ? '' : 'off';
+    el('tabBone').className = shopTab === 'bone' ? '' : 'off';
+    el('tabGem').className  = shopTab === 'gem'  ? '' : 'off';
+    el('tabSpecial').className = shopTab === 'special' ? '' : 'off';
+
+    const owned = store.owned, current = store.skin;
+    const grid = el('shopGrid');
+    grid.innerHTML = '';
+
+    const WALLET = { fish: 'fish', bone: 'bones', gem: 'gems' };
+    const ICON   = { fish: '🐟', bone: '🦴', gem: '💎' };
+
+    SKINS.filter(sk => (sk.tab || sk.cur) === shopTab).sort((x, y) => x.price - y.price).forEach(sk => {
+      const wallet = store[WALLET[sk.cur]];
+      const has = sk.price === 0 || owned.includes(sk.id);   // סקין חינמי שייך מראש
+      const equipped = current === sk.id;
+      const canBuy = !has && wallet >= sk.price;
+
+      const card = document.createElement('div');
+      card.className = 'card' + (sk.cur === 'gem' ? ' gemskin' : sk.cur === 'bone' ? ' boneskin' : '') +
+                       (equipped ? ' equipped' : '') + (has ? '' : ' locked');
+
+      const prev = document.createElement('canvas');
+      prev.width = 152; prev.height = 216;
+      const g = prev.getContext('2d');
+      g.scale(2, 2);
+      drawCatCar(g, 38, 54, 58, 96, sk, 0, 0.4);
+      card.appendChild(prev);
+
+      const name = document.createElement('div');
+      // בלשונית מיוחדים חתולים וכלבים מעורבבים — סימון החיה מבדיל בין שני "פרחים"
+      name.className = 'name';
+      name.textContent = sk.name + (shopTab === 'special' ? (sk.species === 'dog' ? ' 🐶' : ' 🐱') : '');
+      card.appendChild(name);
+
+      if (equipped) {
+        const tag = document.createElement('div');
+        tag.className = 'tag'; tag.textContent = '✔ נבחר';
+        card.appendChild(tag);
+      } else if (has) {
+        const b = document.createElement('button');
+        b.className = 'ghost small'; b.textContent = 'בחר';
+        b.onclick = () => { store.skin = sk.id; skin = sk; renderShop(); };
+        card.appendChild(b);
+      } else {
+        const price = document.createElement('div');
+        price.className = 'price' + (sk.cur === 'gem' ? ' gem' : sk.cur === 'bone' ? ' bone' : '');
+        price.textContent = ICON[sk.cur] + ' ' + sk.price;
+        card.appendChild(price);
+
+        const b = document.createElement('button');
+        b.className = 'small';
+        b.textContent = canBuy ? 'קנה' : 'חסר ' + ICON[sk.cur];
+        b.disabled = !canBuy;
+        b.onclick = () => {
+          const key = WALLET[sk.cur], w = store[key];
+          if (w < sk.price) return;
+          store[key] = w - sk.price;
+          store.owned = store.owned.concat(sk.id);
+          store.skin = sk.id;
+          skin = sk;
+          renderShop();
+        };
+        card.appendChild(b);
+      }
+      grid.appendChild(card);
+    });
+  }
+
+  // ================= מוזיקת ארקייד =================
+  // צ'יפטיון שנוצר בזמן אמת ב-Web Audio — בלי קבצים חיצוניים.
+  const Music = (() => {
+    const R = 0;                                  // שקט
+    // מחזור של 4 תיבות: C – G – Am – F
+    const BASS  = [130.81, 98.00, 110.00, 87.31];   // C3  G2  A2  F2
+    const FIFTH = [196.00, 146.83, 164.81, 130.81]; // G3  D3  E3  C3
+    // 1 = שורש, 2 = קווינטה, 0 = שקט — באס מקפץ במקום רצף אחיד
+    const BASS_PATTERN = [1, 0, 1, 0, 2, 0, 1, 0];
+    // מלודיה של 32 צעדים עם שקטים ותווים מוחזקים
+    const MELODY = [
+      659.25, R, 783.99, R,  659.25, 587.33, 523.25, R,   // C
+      587.33, R, 493.88, R,  587.33, R,      392.00, R,   // G
+      523.25, R, 659.25, R,  880.00, R,      659.25, 587.33, // Am
+      523.25, R, 440.00, R,  349.23, R,      392.00, R,   // F
+    ];
+
+    let ac = null, master = null, noiseBuf = null, timer = null;
+    let step = 0, nextT = 0;
+    let muted = localStorage.getItem('catcar_mute') === '1';
+
+    // קצב מתון שעולה עם השלב
+    const stepDur = () => 60 / Math.min(152, 112 + (state === S.PLAY ? level * 3 : 0)) / 2;
+
+    function tone(type, freq, t, dur, vol, cutoff) {
+      const o = ac.createOscillator(), g = ac.createGain();
+      o.type = type; o.frequency.setValueAtTime(freq, t);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(vol, t + 0.025);   // התקפה רכה
+      g.gain.setValueAtTime(vol, t + dur * 0.55);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      let out = g;
+      if (cutoff) {
+        const f = ac.createBiquadFilter();
+        f.type = 'lowpass'; f.frequency.value = cutoff;
+        g.connect(f); out = f;
+      }
+      o.connect(g); out.connect(master);
+      o.start(t); o.stop(t + dur + 0.05);
+    }
+    function hat(t, vol) {
+      const src = ac.createBufferSource(), g = ac.createGain(), f = ac.createBiquadFilter();
+      src.buffer = noiseBuf; f.type = 'highpass'; f.frequency.value = 9000;
+      g.gain.setValueAtTime(vol, t);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.035);
+      src.connect(f); f.connect(g); g.connect(master);
+      src.start(t); src.stop(t + 0.05);
+    }
+    function kick(t) {
+      const o = ac.createOscillator(), g = ac.createGain();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(130, t);
+      o.frequency.exponentialRampToValueAtTime(45, t + 0.1);
+      g.gain.setValueAtTime(0.34, t);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.13);
+      o.connect(g); g.connect(master);
+      o.start(t); o.stop(t + 0.15);
+    }
+    function snare(t) {
+      const src = ac.createBufferSource(), g = ac.createGain(), f = ac.createBiquadFilter();
+      src.buffer = noiseBuf; f.type = 'bandpass'; f.frequency.value = 1900; f.Q.value = 0.8;
+      g.gain.setValueAtTime(0.14, t);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.1);
+      src.connect(f); f.connect(g); g.connect(master);
+      src.start(t); src.stop(t + 0.12);
+    }
+
+    function playStep(i, t) {
+      const bar = (i >> 3) & 3, inBar = i & 7, d = stepDur();
+
+      const bp = BASS_PATTERN[inBar];
+      if (bp) tone('triangle', bp === 1 ? BASS[bar] : FIFTH[bar], t, d * 1.5, 0.3);
+
+      const note = MELODY[i];
+      if (note) {
+        const held = !MELODY[i + 1];               // תו מוחזק כשאחריו שקט
+        tone('square', note, t, d * (held ? 1.7 : 0.8), 0.075, 2200);
+      }
+
+      if (inBar === 0 || inBar === 4) kick(t);
+      if (inBar === 4) snare(t);
+      if (inBar % 2 === 1) hat(t, 0.03);
+    }
+
+    function start() {
+      if (muted) return;
+      if (!ac) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;                       // סביבה בלי אודיו (למשל בדיקות)
+        ac = new AC();
+        master = ac.createGain(); master.gain.value = 0.24;
+        const soft = ac.createBiquadFilter();  // מוריד את החדות מהגלים המרובעים
+        soft.type = 'lowpass'; soft.frequency.value = 6500;
+        master.connect(soft); soft.connect(ac.destination);
+        noiseBuf = ac.createBuffer(1, Math.floor(ac.sampleRate * 0.2), ac.sampleRate);
+        const d = noiseBuf.getChannelData(0);
+        for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      }
+      if (ac.state === 'suspended') ac.resume();
+      nextT = Math.max(nextT, ac.currentTime + 0.1);
+      if (!timer) timer = setInterval(() => {
+        while (nextT < ac.currentTime + 0.18) {
+          playStep(step, nextT);
+          nextT += stepDur();
+          step = (step + 1) % MELODY.length;
+        }
+      }, 25);
+    }
+    function stop() {
+      if (timer) { clearInterval(timer); timer = null; }
+      if (ac) ac.suspend();
+    }
+    function toggle() {
+      muted = !muted;
+      localStorage.setItem('catcar_mute', muted ? '1' : '0');
+      if (muted) stop(); else start();
+      return muted;
+    }
+    return { start, toggle, isMuted: () => muted };
+  })();
+
+  // ================= חיווט =================
+  el('btnPlay').addEventListener('click', startGame);
+  el('btnShop').addEventListener('click', openShop);
+  el('btnBackHome').addEventListener('click', goHome);
+  el('btnRetry').addEventListener('click', startGame);
+  el('btnHome').addEventListener('click', goHome);
+  el('btnNext').addEventListener('click', nextStage);
+  el('btnWinHome').addEventListener('click', goHome);
+  el('tabFish').addEventListener('click', () => { shopTab = 'fish'; renderShop(); });
+  el('btnNitro').addEventListener('click', useNitro);
+  el('btnMute').textContent = Music.isMuted() ? '🔇' : '🔊';
+  el('btnMute').addEventListener('click', () => {
+    el('btnMute').textContent = Music.toggle() ? '🔇' : '🔊';
+  });
+  el('tabBone').addEventListener('click', () => { shopTab = 'bone'; renderShop(); });
+  el('tabGem').addEventListener('click',  () => { shopTab = 'gem';  renderShop(); });
+  el('tabSpecial').addEventListener('click', () => { shopTab = 'special'; renderShop(); });
+
+  // וו קריאה-בלבד לבדיקות אוטומטיות; לא משפיע על המשחק
+  window.__catcar = () => ({
+    state, level, freeLane, nitroCharges, nitroT,
+    nitros: nitros.map(n => ({ x: n.x, y: n.y })),
+    car: { x: car.x, y: car.y, w: car.w, h: car.h },
+    obstacles: obstacles.map(o => ({ x: o.x, y: o.y, w: o.w, h: o.h, kind: o.kind, type: o.type })),
+  });
+
+  goHome();
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
